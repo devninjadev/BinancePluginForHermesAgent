@@ -1,0 +1,13 @@
+name: binance-market-data
+version: 0.1.0
+api_version: 1
+description: Read Binance Spot market data with the public REST API. No Binance sign-in, credentials, or trade access.
+provides_tools:
+  - binance_spot_price
+  - binance_spot_ticker_24h
+  - binance_spot_klines
+  - binance_spot_depth
+  - binance_spot_trades
+  - binance_spot_exchange_info
+provides_hooks:
+  - pre_llm_call
