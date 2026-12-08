@@ -192,7 +192,7 @@ class Client:
         cacheable = (market, operation) == ("spot", "exchange_info")
         if cacheable and (cached := self._read_exchange_info_cache(query["symbol"])) is not None:
             return cached
-        request = Request(endpoint.url(query), method="GET", headers={"Accept": "application/json", "User-Agent": "Hermes-Binance-Market-Data/0.1.0"})
+        request = Request(endpoint.url(query), method="GET", headers={"Accept": "application/json", "User-Agent": "Hermes-Binance-Market-Data/0.2.0"})
         for attempt in range(2):
             if (blocked := self._blocked()) is not None:
                 return blocked.envelope()

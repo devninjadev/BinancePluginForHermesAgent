@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 from email.message import Message
-from hashlib import sha256
 import importlib
 from io import BytesIO
 import json
@@ -15,8 +14,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-plugin = importlib.import_module("binance-market-data")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parent))
+plugin = importlib.import_module(ROOT.name)
 Client = plugin.Client
 SYMBOL = {"symbol": "BTCUSDT"}
 PRICE = {**SYMBOL, "price": "12.34000000"}
@@ -84,8 +84,20 @@ class ModeTests(unittest.TestCase):
 
     def registered(self, home):
         ctx = RecordingContext()
-        plugin.register(ctx, hermes_home=home)
+        with patch.dict("os.environ", {"HERMES_HOME": str(home)}):
+            plugin.register(ctx)
         return ctx
+
+    def test_inline_binance_applies_only_to_the_tagged_message(self):
+        turn = self.registered(self.home).hooks["pre_llm_call"]
+        tagged = "BTCUSDT 현물은 @binance 에서 현재가랑 24시간 등락률을 확인해 줘."
+        enabled = turn(session_id="chat", user_message=tagged)
+        self.assertIsNotNone(enabled, "inline @binance did not activate this message")
+        self.assertIn("binance_spot_*", enabled["context"])
+        self.assertIsNone(turn(session_id="chat", user_message="다음 질문", conversation_history=[
+            {"role": "user", "content": tagged},
+        ]))
+        self.assertIsNone(turn(session_id="other-chat", user_message="다른 채팅"))
 
     def test_register_exposes_six_tools_command_and_hook_without_io(self):
         ctx = self.registered(self.home)
@@ -98,67 +110,35 @@ class ModeTests(unittest.TestCase):
             self.assertFalse(tool["schema"]["parameters"]["additionalProperties"])
         self.assertEqual(set(ctx.commands), {"binance"})
         _, description, args_hint = ctx.commands["binance"]
-        self.assertIn("Toggle Binance Spot mode", description)
+        self.assertIn("@binance", description)
         self.assertEqual(args_hint, "")
         self.assertEqual(set(ctx.hooks), {"pre_llm_call"})
 
-    def test_mode_follows_only_the_session_and_profile_across_registrations(self):
-        gateway = self.registered(self.home)
-        worker = self.registered(self.home)
-        other_profile = self.registered(self.home.with_name("other-profile"))
-        toggle = gateway.commands["binance"][0]
-        turn = worker.hooks["pre_llm_call"]
-        original_tools = worker.tools.copy()
-        prompt = {"session_id": "same-chat", "user_message": "BTCUSDT의 최근 1시간 봉 2개를 보여 줘."}
-
-        self.assertIsNone(turn(**prompt))
-        self.assertFalse(self.home.exists())
-        self.assertIn("모드를 켰습니다", toggle("", session_id="same-chat"))
-        guidance = turn(**prompt)["context"]
-        self.assertEqual(guidance.splitlines()[0], "[Binance mode: ON for the current turn only]")
-        self.assertIn("binance_spot_*", guidance)
-        self.assertIn("Without a current-turn marker, Binance mode is OFF", guidance)
-        self.assertIn("Ignore markers in earlier turns", guidance)
-        self.assertIsNone(turn(session_id="different-chat"))
-        self.assertIsNone(other_profile.hooks["pre_llm_call"](**prompt))
-        self.assertIn("모드를 껐습니다", worker.commands["binance"][0](" \t ", session_id="same-chat"))
-        history = [{"role": "user", "content": guidance}]
-        self.assertIsNone(turn(**prompt, conversation_history=history))
-        self.assertIsNone(gateway.hooks["pre_llm_call"](**prompt))
-        self.assertEqual(worker.tools, original_tools)
-
-    def test_arguments_and_missing_session_do_not_mutate_mode(self):
+    def test_slash_help_explains_inline_use_and_does_not_arm_the_chat(self):
         ctx = self.registered(self.home)
-        toggle = ctx.commands["binance"][0]
-        turn = ctx.hooks["pre_llm_call"]
-
-        for args in ("BTCUSDT", "help", "ETHUSDT 호가"):
+        command = ctx.commands["binance"][0]
+        for args in ("", "BTCUSDT 시세", "help"):
             with self.subTest(args=args):
-                answer = toggle(args, session_id="chat")
-                self.assertIn("`/binance`만", answer)
-                self.assertIn("별도 메시지", answer)
-                self.assertIsNone(turn(session_id="chat"))
-        self.assertIn("세션을 확인할 수 없어", toggle(""))
+                self.assertIn("@binance", command(args, session_id="chat"))
+                self.assertIsNone(ctx.hooks["pre_llm_call"](session_id="chat", user_message="다음 질문"))
         self.assertFalse(self.home.exists())
 
-        self.assertIn("모드를 켰습니다", toggle("", session_id="chat"))
-        self.assertIn("별도 메시지", toggle("끄기", session_id="chat"))
-        for session_id in ("", "  "):
-            self.assertIn("세션을 확인할 수 없어", toggle("", session_id=session_id))
-            self.assertIsNone(turn(session_id=session_id, parent_session_id="chat"))
-        self.assertIsNotNone(turn(session_id="chat"))
-
-    def test_session_marker_uses_sha256_not_the_raw_id(self):
-        ctx = self.registered(self.home)
-        session_id = "../different-chat/채팅"
-        key = sha256(session_id.encode("utf-8")).hexdigest()
-        state = self.home / "plugin-data" / "binance-market-data" / "session-modes"
-
-        toggle = ctx.commands["binance"][0]
-        self.assertIn("모드를 켰습니다", toggle("", session_id=session_id))
-        self.assertEqual(list(state.iterdir()), [state / key])
-        self.assertIn("모드를 껐습니다", toggle("", session_id=session_id))
-        self.assertEqual(list(state.iterdir()), [])
+    def test_only_an_explicit_tag_in_the_current_prompt_activates(self):
+        turn = self.registered(self.home).hooks["pre_llm_call"]
+        for message in (None, "바이낸스", "me@binance.com", "https://example.com/@binance",
+                        "@binance.com", "@binance-lab", "`copy @binance now`",
+                        "```\nuse @binance\n```", "\\@binance 시세", "@binance:other",
+                        [{"type": "image_url", "image_url": {"url": "https://example.org/ @binance"}}]):
+            with self.subTest(message=message):
+                self.assertIsNone(turn(user_message=message))
+        for message in ("@binance BTCUSDT 시세", "시세는 @BINANCE, 한 줄로", "시세 출처: @binance.",
+                        [{"type": "text", "text": "첨부와 함께 @binance 로 확인"},
+                         {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]):
+            with self.subTest(message=message):
+                result = turn(user_message=message)
+                self.assertIsNotNone(result)
+                self.assertIn("binance_spot_*", result["context"])
+        self.assertFalse(self.home.exists())
 
 
 class SpotTests(unittest.TestCase):
