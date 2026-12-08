@@ -17,17 +17,18 @@
 
 첫 버전은 현물 조회만 지원합니다. 선물, 옵션, 시장 개요, 인기 코인, 카테고리, 토큰 AI 요약은 포함하지 않습니다.
 
-## 채팅에서 Binance 모드 사용
+## 메시지에서 Binance 선택
 
-1. 플러그인이 활성화된 Hermes 채팅에서 `/binance`만 입력하세요. 명령은 모델이나 바이낸스 API를 호출하지 않고 이 채팅의 모드를 켭니다.
-2. 원하는 현물 데이터를 별도 메시지로 물어보세요. 모드가 켜져 있으면 관련 질문에 바이낸스 현물 도구를 우선 사용합니다.
-3. 모드를 끄려면 `/binance`를 다시 입력하세요. 모드를 꺼도 도구는 그대로 사용할 수 있습니다. 다른 채팅의 모드는 바뀌지 않습니다.
+1. **Capabilities → Plugins**에서 Binance Market Data의 **Agent**를 켜세요. Desktop 입력창에서 `@` 자동완성으로 고르려면 **Desktop**도 켜세요.
+2. 입력창에서 `@binance`를 직접 쓰거나, `@bin`을 입력해 목록에서 `@binance`를 고르세요. 문장 어디에나 넣을 수 있습니다. 태그는 공백으로 구분하세요.
+3. 질문을 완성해서 한 번에 보내세요. 태그를 지우면 전송 전에 선택을 취소할 수 있습니다.
+
+선택은 태그가 있는 메시지에만 적용됩니다. 다음 메시지에 태그가 없으면 바이낸스를 출처로 지정하지 않습니다. `/binance`는 사용법을 표시합니다.
 
 예시 질문:
 
-- 비트코인 USDT 현물의 최근 체결가와 24시간 변동률을 알려 줘.
-- ETHUSDT의 최근 1시간 봉 2개를 보여 줘.
-- BTCUSDT 매수·매도 호가 상위 5개와 최근 공개 체결 5건을 보여 줘.
+- `BTCUSDT 현물 최근가와 24시간 등락률을 @binance 에서 확인해 줘.`
+- `@binance ETHUSDT의 최근 1시간 봉 2개를 보여 줘.`
 
 ## 플러그인 테스트
 
@@ -35,6 +36,7 @@
 
 ```sh
 python3 -m unittest discover -s tests -v
+node --experimental-vm-modules --test tests/desktop.test.mjs
 python3 tests/live_smoke.py
 hermes plugins doctor . --ci
 ```

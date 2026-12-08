@@ -3,11 +3,11 @@ from decimal import Decimal
 import importlib
 from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-plugin = importlib.import_module("binance-market-data")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parent))
+plugin = importlib.import_module(ROOT.name)
 
 
 class Context:
@@ -27,20 +27,16 @@ class Context:
 
 
 def check_mode():
-    with TemporaryDirectory() as home:
-        ctx = Context()
-        plugin.register(ctx, hermes_home=Path(home))
-        toggle = ctx.commands["binance"]
-        turn = ctx.hooks["pre_llm_call"]
-        session = {"session_id": "smoke-test"}
-        assert turn(**session) is None
-        assert "별도 메시지" in toggle("BTCUSDT", **session)
-        assert turn(**session) is None
-        assert "모드를 켰습니다" in toggle("", **session)
-        assert turn(**session)["context"].startswith("[Binance mode: ON for the current turn only]\n")
-        assert "모드를 껐습니다" in toggle("", **session)
-        assert turn(**session) is None
-        print("PASS /binance chat mode · OFF → ON → OFF (temporary profile)")
+    ctx = Context()
+    plugin.register(ctx)
+    turn = ctx.hooks["pre_llm_call"]
+    session = {"session_id": "smoke-test"}
+    assert "@binance" in ctx.commands["binance"]("", **session)
+    assert turn(user_message="BTCUSDT 시세", **session) is None
+    tagged = "BTCUSDT 시세를 @binance 에서 확인해 줘."
+    assert "binance_spot_*" in turn(user_message=tagged, **session)["context"]
+    assert turn(user_message="다음 질문", conversation_history=[{"role": "user", "content": tagged}], **session) is None
+    print("PASS @binance applies to the tagged message only")
 
 
 def main():
