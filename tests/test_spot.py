@@ -141,6 +141,31 @@ class ModeTests(unittest.TestCase):
         self.assertFalse(self.home.exists())
 
 
+    def test_markdown_code_does_not_select_binance(self):
+        turn = self.registered(self.home).hooks["pre_llm_call"]
+        for message in (
+            "~~~python\nshow @binance as text\n~~~",
+            "```\nshow @binance as text\n```",
+            "```\nshow @binance as text\n`` ~~~\n@binance still inside the fence",
+            "``nested ` example @binance text``",
+            "`multiline\n @binance example`",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNone(turn(user_message=message))
+
+    def test_plain_text_tag_survives_unmatched_ticks_and_closed_fences(self):
+        turn = self.registered(self.home).hooks["pre_llm_call"]
+        for message in (
+            "A literal backtick ` here. @binance BTCUSDT 시세",
+            "`text in one paragraph\n\n@binance BTCUSDT 시세 `",
+            "```text\nexample\n````\n@binance BTCUSDT 시세",
+            "  ~~~text\nexample\n  ~~~~\n@binance BTCUSDT 시세",
+            "`example` then @binance BTCUSDT 시세",
+        ):
+            with self.subTest(message=message):
+                self.assertIsNotNone(turn(user_message=message))
+
+
 class SpotTests(unittest.TestCase):
     def client_factory(self, *responses):
         self.http = ScriptedHTTP(*responses)
